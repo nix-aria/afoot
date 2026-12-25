@@ -217,6 +217,18 @@ struct seat {
         double aggregated[2];
         double aggregated_120[2];
         bool have_discrete;
+
+        struct {
+            bool has_axis[2];
+            double axis[2];
+            bool has_discrete[2];
+            int32_t discrete[2];
+            bool has_value120[2];
+            int32_t value120[2];
+            bool has_source;
+            uint32_t source;
+            bool stopped[2];
+        } axis_frame;
     } mouse;
 
     /* Clipboard */

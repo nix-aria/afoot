@@ -864,6 +864,11 @@ xdgtoken=95ebdfe56e4f47ddb5bba9d7dc3a2c35
 	string. This option is ignored if
 	*indicator-position=none*. Default: _empty string_.
 
+*smooth-scrolling*
+	Boolean. Enables smooth sub-cell scrolling when scrolling with a
+	scroll wheel or touchpad (keyboard scrolling remains immediate).
+	Default: _yes_.
+
 # SECTION: url
 
 Note that you can also add custom regular expressions, see the 'regex'

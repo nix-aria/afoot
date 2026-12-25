@@ -1,6 +1,7 @@
 #include "render.h"
 
 #include <limits.h>
+#include <math.h>
 #include <signal.h>
 #include <string.h>
 #include <unistd.h>
@@ -31,6 +32,7 @@
 #include "log.h"
 #include "box-drawing.h"
 #include "char32.h"
+#include "commands.h"
 #include "config.h"
 #include "cursor-shape.h"
 #include "grid.h"
@@ -693,6 +695,23 @@ draw_cursor(const struct terminal *term, const struct cell *cell,
 }
 
 static int
+smooth_scroll_px(const struct terminal *term)
+{
+    if (term->grid != &term->normal || urls_mode_is_active(term) ||
+        term->cell_height <= 0 || term->smooth_scroll.offset_px <= 0.0)
+    {
+        return 0;
+    }
+
+    int px = (int)llround(term->smooth_scroll.offset_px);
+    if (px <= 0)
+        return 0;
+    if (px >= term->cell_height)
+        px = term->cell_height - 1;
+    return px;
+}
+
+static int
 render_cell(struct terminal *term, pixman_image_t *pix,
             pixman_region32_t *damage, struct row *row, int row_no, int col,
             bool has_cursor)
@@ -706,8 +725,9 @@ render_cell(struct terminal *term, pixman_image_t *pix,
 
     int width = term->cell_width;
     int height = term->cell_height;
+    const int scroll_px = smooth_scroll_px(term);
     const int x = term->margins.left + col * width;
-    const int y = term->margins.top + row_no * height;
+    const int y = term->margins.top + row_no * height + scroll_px;
 
     uint32_t _fg = 0;
     uint32_t _bg = 0;
@@ -1015,15 +1035,22 @@ render_cell(struct terminal *term, pixman_image_t *pix,
         }
     }
 
+    const int grid_top = term->margins.top;
+    const int grid_bottom = term->margins.top + term->rows * term->cell_height;
+    const int clip_y1 = max(y, grid_top);
+    const int clip_y2 = min(y + term->cell_height, grid_bottom);
+    if (clip_y2 <= clip_y1)
+        return cell_cols;
+
     pixman_region32_t clip;
     pixman_region32_init_rect(
-        &clip, x, y,
-        render_width, term->cell_height);
+        &clip, x, clip_y1,
+        render_width, clip_y2 - clip_y1);
     pixman_image_set_clip_region32(pix, &clip);
 
     if (damage != NULL) {
         pixman_region32_union_rect(
-            damage, damage, x, y, render_width, term->cell_height);
+            damage, damage, x, clip_y1, render_width, clip_y2 - clip_y1);
     }
 
     pixman_region32_fini(&clip);
@@ -1511,8 +1538,20 @@ render_sixel_chunk(struct terminal *term, pixman_image_t *pix,
                    int term_start_row, int img_start_row, int count)
 {
     /* Translate row/column to x/y pixel values */
+    const int scroll_px = smooth_scroll_px(term);
+    const int grid_top = term->margins.top;
+    const int grid_bottom = term->height - term->margins.bottom;
     const int x = term->margins.left + sixel->pos.col * term->cell_width;
-    const int y = term->margins.top + term_start_row * term->cell_height;
+    int y = term->margins.top + term_start_row * term->cell_height + scroll_px;
+    int src_y = img_start_row * term->cell_height;
+    int max_h = min(count * term->cell_height, sixel->height - src_y);
+
+    if (y < grid_top) {
+        const int diff = grid_top - y;
+        src_y += diff;
+        max_h -= diff;
+        y = grid_top;
+    }
 
     /* Width/height, in pixels - and don't touch the window margins */
     const int width = max(
@@ -1521,10 +1560,10 @@ render_sixel_chunk(struct terminal *term, pixman_image_t *pix,
             term->width - x - term->margins.right));
     const int height = max(
         0,
-        min(
-            min(count * term->cell_height,                          /* 'count' number of rows */
-                sixel->height - img_start_row * term->cell_height), /* What remains of the sixel */
-            term->height - y - term->margins.bottom));
+        min(max_h, grid_bottom - y));
+
+    if (width == 0 || height == 0)
+        return;
 
     /* Verify we're not stepping outside the grid */
     xassert(x >= term->margins.left);
@@ -1539,7 +1578,7 @@ render_sixel_chunk(struct terminal *term, pixman_image_t *pix,
         sixel->pix,
         NULL,
         pix,
-        0, img_start_row * term->cell_height,
+        0, src_y,
         0, 0,
         x, y,
         width, height);
@@ -2998,7 +3037,7 @@ render_scrollback_position(struct terminal *term)
 
     struct wl_window *win = term->window;
 
-    if (term->grid->view == term->grid->offset) {
+    if (term->grid->view == term->grid->offset && smooth_scroll_px(term) == 0) {
         if (win->scrollback_indicator.surface.surf != NULL)
             wayl_win_subsurface_destroy(&win->scrollback_indicator);
         return;
@@ -3243,12 +3282,19 @@ reapply_old_damage(struct terminal *term, struct buffer *new, struct buffer *old
         }
 
         if (row_all_dirty) {
-            pixman_region32_union_rect(
-                &dirty, &dirty,
-                term->margins.left,
-                term->margins.top + r * term->cell_height,
-                term->width - term->margins.left - term->margins.right,
-                term->cell_height);
+            const int scroll_px = smooth_scroll_px(term);
+            const int grid_top = term->margins.top;
+            const int grid_bottom = term->margins.top + term->rows * term->cell_height;
+            const int ry1 = max(term->margins.top + r * term->cell_height + scroll_px, grid_top);
+            const int ry2 = min(term->margins.top + (r + 1) * term->cell_height + scroll_px, grid_bottom);
+            if (ry2 > ry1) {
+                pixman_region32_union_rect(
+                    &dirty, &dirty,
+                    term->margins.left,
+                    ry1,
+                    term->width - term->margins.left - term->margins.right,
+                    ry2 - ry1);
+            }
         }
     }
 
@@ -3322,6 +3368,63 @@ dirty_cursor(struct terminal *term)
 }
 
 static void
+blit_smooth_scroll(struct terminal *term, struct buffer *dst,
+                   const struct buffer *src, int pixel_shift, int scroll_px)
+{
+    const int grid_top = term->margins.top;
+    const int grid_left = term->margins.left;
+    const int grid_width = term->cols * term->cell_width;
+    const int grid_height = term->rows * term->cell_height;
+
+    const size_t bpp = PIXMAN_FORMAT_BPP(pixman_image_get_format(dst->pix[0])) / 8;
+    const size_t row_bytes = (size_t)grid_width * bpp;
+    const size_t x_off = (size_t)grid_left * bpp;
+
+    uint8_t *dst_data = dst->data;
+    const uint8_t *src_data = src->data;
+
+    if (dst != src)
+        render_margin(term, dst, 0, term->rows, false);
+
+    if (pixel_shift > 0) {
+        /* Scrolled UP -> content moves DOWN by pixel_shift */
+        const int copy_h = grid_height - pixel_shift;
+        for (int y = copy_h - 1; y >= 0; y--) {
+            uint8_t *d = dst_data + (size_t)(grid_top + y + pixel_shift) * dst->stride + x_off;
+            const uint8_t *s = src_data + (size_t)(grid_top + y) * src->stride + x_off;
+            memmove(d, s, row_bytes);
+        }
+
+        const int dirty_rows =
+            min(term->rows,
+                max(0, (pixel_shift - scroll_px + term->cell_height - 1) / term->cell_height));
+        if (dirty_rows > 0)
+            term_damage_rows_in_view(term, 0, dirty_rows - 1);
+    } else {
+        /* Scrolled DOWN -> content moves UP by -pixel_shift */
+        const int shift = -pixel_shift;
+        const int copy_h = grid_height - shift;
+        for (int y = 0; y < copy_h; y++) {
+            uint8_t *d = dst_data + (size_t)(grid_top + y) * dst->stride + x_off;
+            const uint8_t *s = src_data + (size_t)(grid_top + y + shift) * src->stride + x_off;
+            memmove(d, s, row_bytes);
+        }
+
+        const int first_dirty =
+            max(0, (grid_height - shift - scroll_px) / term->cell_height);
+        if (first_dirty < term->rows)
+            term_damage_rows_in_view(term, first_dirty, term->rows - 1);
+    }
+
+    pixman_region32_union_rect(
+        &dst->dirty[0], &dst->dirty[0],
+        grid_left, grid_top, grid_width, grid_height);
+    wl_surface_damage_buffer(
+        term->window->surface.surf,
+        grid_left, grid_top, grid_width, grid_height);
+}
+
+static void
 grid_render(struct terminal *term)
 {
     if (term->shutdown.in_progress)
@@ -3346,6 +3449,21 @@ grid_render(struct terminal *term)
     xassert(term->width > 0);
     xassert(term->height > 0);
 
+    if (term->grid != &term->normal || urls_mode_is_active(term))
+        cmd_scrollback_smooth_reset(term);
+    else if (term->smooth_scroll.animating)
+        cmd_scrollback_smooth_step(term);
+
+    int scroll_px = smooth_scroll_px(term);
+    if (scroll_px > 0) {
+        const int top_idx = (term->grid->view - 1) & (term->grid->num_rows - 1);
+        const int sb_start = grid_sb_start_ignore_uninitialized(term->grid, term->rows);
+        if (sb_start == term->grid->view || term->grid->rows[top_idx] == NULL) {
+            cmd_scrollback_smooth_reset(term);
+            scroll_px = 0;
+        }
+    }
+
     struct buffer_chain *chain = term->render.chains.grid;
     struct buffer *buf = shm_get_buffer(chain, term->width, term->height);
 
@@ -3355,13 +3473,40 @@ grid_render(struct terminal *term)
 
     LOG_DBG("buffer age: %u (%p)", buf->age, (void *)buf);
 
+    const bool smooth_dirty = term->smooth_scroll.dirty;
+    term->smooth_scroll.dirty = false;
+
+    const int mask = term->grid->num_rows - 1;
+    int view_delta = (term->render.last_view - term->grid->view) & mask;
+    if (view_delta >= term->grid->num_rows / 2)
+        view_delta -= term->grid->num_rows;
+    const int pixel_shift =
+        view_delta * term->cell_height + (scroll_px - term->render.last_scroll_px);
+    const bool smooth_shifted =
+        pixel_shift != 0 &&
+        term->render.last_grid == term->grid &&
+        term->grid == &term->normal &&
+        (scroll_px != 0 || term->render.last_scroll_px != 0 || smooth_dirty);
+
     if (term->render.last_buf == NULL ||
         term->render.last_buf->width != buf->width ||
         term->render.last_buf->height != buf->height ||
-        term->render.margins)
+        term->render.margins ||
+        (scroll_px != 0 && tll_length(term->grid->scroll_damage) > 0))
     {
         force_full_repaint(term, buf);
         term->render.margins = false;
+    }
+
+    else if (smooth_shifted) {
+        if (tll_length(term->grid->scroll_damage) == 0 &&
+            tll_length(term->grid->sixel_images) == 0 &&
+            abs(pixel_shift) < term->rows * term->cell_height)
+        {
+            blit_smooth_scroll(term, buf, term->render.last_buf, pixel_shift, scroll_px);
+        } else {
+            force_full_repaint(term, buf);
+        }
     }
 
     else if (buf->age > 0) {
@@ -3401,6 +3546,9 @@ grid_render(struct terminal *term)
     }
 
     term->render.last_buf = buf;
+    term->render.last_grid = term->grid;
+    term->render.last_view = term->grid->view;
+    term->render.last_scroll_px = scroll_px;
     shm_addref(buf);
     buf->age = 0;
 
@@ -3593,6 +3741,17 @@ grid_render(struct terminal *term)
         term->render.workers.buf = NULL;
     }
 
+    if (scroll_px > 0) {
+        const int top_idx = (term->grid->view - 1) & (term->grid->num_rows - 1);
+        struct row *top_row = term->grid->rows[top_idx];
+        xassert(top_row != NULL);
+
+        for (int c = 0; c < term->cols; c++)
+            top_row->cells[c].attrs.clean = 0;
+        top_row->dirty = false;
+        render_row(term, buf->pix[0], &damage, top_row, -1, -1);
+    }
+
     for (size_t i = 0; i < term->render.workers.count; i++)
         pixman_region32_union(&damage, &damage, &buf->dirty[i + 1]);
 
@@ -3679,6 +3838,9 @@ grid_render(struct terminal *term)
     xassert(term->window->frame_callback == NULL);
     term->window->frame_callback = wl_surface_frame(term->window->surface.surf);
     wl_callback_add_listener(term->window->frame_callback, &frame_listener, term);
+
+    if (term->smooth_scroll.animating)
+        term->render.pending.grid = true;
 
     wayl_win_scale(term->window, buf);
 
@@ -4347,8 +4509,11 @@ frame_callback(void *data, struct wl_callback *wl_callback, uint32_t callback_da
     if (urls)
         render_urls(term);
 
-    if ((grid && !term->delayed_render_timer.is_armed) || (csd | search | urls))
+    if ((grid && !term->delayed_render_timer.is_armed) ||
+        term->smooth_scroll.animating || (csd | search | urls))
+    {
         grid_render(term);
+    }
 
     tll_foreach(term->wl->seats, it) {
         if (it->item.ime_focus == term)
@@ -4423,6 +4588,7 @@ delayed_reflow_of_normal_grid(struct terminal *term)
     term->render.last_cursor.row = NULL;
 
     tll_free(term->normal.scroll_damage);
+    cmd_scrollback_smooth_reset(term);
     sixel_reflow_grid(term, &term->normal);
 
     if (term->grid == &term->normal) {

@@ -3281,7 +3281,11 @@ term_reverse_index(struct terminal *term)
 void
 term_reset_view(struct terminal *term)
 {
-    if (term->grid->view == term->grid->offset)
+    const bool had_smooth =
+        term->smooth_scroll.offset_px != 0.0 || term->smooth_scroll.animating;
+    cmd_scrollback_smooth_reset(term);
+
+    if (term->grid->view == term->grid->offset && !had_smooth)
         return;
 
     term->grid->view = term->grid->offset;

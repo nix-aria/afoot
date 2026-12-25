@@ -602,6 +602,8 @@ test_section_scrollback(void)
     test_uint32(&ctx, &parse_section_scrollback, "lines",
                 &conf.scrollback.lines);
     test_float(&ctx, parse_section_scrollback, "multiplier", &conf.scrollback.multiplier);
+    test_boolean(&ctx, &parse_section_scrollback, "smooth-scrolling",
+                 &conf.scrollback.smooth_scrolling);
 
     test_enum(
         &ctx, &parse_section_scrollback, "indicator-position",

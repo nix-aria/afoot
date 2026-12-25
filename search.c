@@ -135,6 +135,7 @@ search_begin(struct terminal *term)
 
     search_cancel_keep_selection(term);
     selection_cancel(term);
+    cmd_scrollback_smooth_reset(term);
 
     /* Reset IME state */
     if (term_ime_is_enabled(term)) {
@@ -169,6 +170,7 @@ search_cancel(struct terminal *term)
 
     search_cancel_keep_selection(term);
     selection_cancel(term);
+    cmd_scrollback_smooth_reset(term);
 }
 
 void

@@ -3373,22 +3373,66 @@ mouse_scroll_multiplier(const struct terminal *term, const struct seat *seat)
         : 1.0;
 }
 
-static void
-wl_pointer_axis(void *data, struct wl_pointer *wl_pointer,
-                uint32_t time, uint32_t axis, wl_fixed_t value)
+static bool
+mouse_scroll_smooth(struct seat *seat, enum wl_pointer_axis axis,
+                    double delta_px, bool animate)
 {
-    struct seat *seat = data;
+    struct terminal *term = seat->mouse_focus;
+    if (term == NULL || !term->conf->scrollback.smooth_scrolling)
+        return false;
 
-    if (touch_is_active(seat))
+    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL)
+        return false;
+
+    if (term->grid != &term->normal || urls_mode_is_active(term))
+        return false;
+
+    if (!term_mouse_grabbed(term, seat))
+        return false;
+
+    if (delta_px == 0.0)
+        return true;
+
+    int button = delta_px < 0.0 ? BTN_WHEEL_BACK : BTN_WHEEL_FORWARD;
+    seat->mouse.count = 1;
+    const struct key_binding *match = match_mouse_binding(seat, term, button);
+    if (match == NULL)
+        return false;
+
+    if (match->action != BIND_ACTION_SCROLLBACK_UP_MOUSE &&
+        match->action != BIND_ACTION_SCROLLBACK_DOWN_MOUSE)
+    {
+        return false;
+    }
+
+    seat->mouse.last_released_button = button;
+
+    double signed_px = match->action == BIND_ACTION_SCROLLBACK_UP_MOUSE
+        ? -fabs(delta_px)
+        : fabs(delta_px);
+
+    if (animate)
+        cmd_scrollback_smooth_add(term, signed_px);
+    else
+        cmd_scrollback_smooth_by(term, signed_px);
+
+    return true;
+}
+
+static void
+handle_axis_continuous(struct seat *seat, enum wl_pointer_axis axis,
+                       double value, bool is_wheel)
+{
+    struct terminal *term = seat->mouse_focus;
+    if (term == NULL)
         return;
 
-    if (seat->mouse.have_discrete)
+    const double delta_px = mouse_scroll_multiplier(term, seat) * value;
+
+    if (mouse_scroll_smooth(seat, axis, delta_px, is_wheel)) {
+        seat->mouse.aggregated[axis] = 0.;
         return;
-
-    xassert(seat->mouse_focus != NULL);
-    xassert(axis < ALEN(seat->mouse.aggregated));
-
-    const struct terminal *term = seat->mouse_focus;
+    }
 
     /*
      * Aggregate scrolled amount until we get at least 1.0
@@ -3396,50 +3440,64 @@ wl_pointer_axis(void *data, struct wl_pointer *wl_pointer,
      * Without this, very slow scrolling will never actually scroll
      * anything.
      */
-    seat->mouse.aggregated[axis] +=
-        mouse_scroll_multiplier(term, seat) * wl_fixed_to_double(value);
-    if (fabs(seat->mouse.aggregated[axis]) < seat->mouse_focus->cell_height)
+    seat->mouse.aggregated[axis] += delta_px;
+    if (fabs(seat->mouse.aggregated[axis]) < term->cell_height)
         return;
 
-    int lines = seat->mouse.aggregated[axis] / seat->mouse_focus->cell_height;
+    int lines = seat->mouse.aggregated[axis] / term->cell_height;
     mouse_scroll(seat, lines, axis);
-    seat->mouse.aggregated[axis] -= (double)lines * seat->mouse_focus->cell_height;
+    seat->mouse.aggregated[axis] -= (double)lines * term->cell_height;
 }
 
 static void
-wl_pointer_axis_discrete(void *data, struct wl_pointer *wl_pointer,
-                         enum wl_pointer_axis axis, int32_t discrete)
+handle_axis_discrete(struct seat *seat, enum wl_pointer_axis axis,
+                     int32_t discrete)
 {
-    LOG_DBG("axis_discrete: %d", discrete);
-    struct seat *seat = data;
-
-    if (touch_is_active(seat))
+    struct terminal *term = seat->mouse_focus;
+    if (term == NULL)
         return;
 
-    seat->mouse.have_discrete = true;
+    if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        const double delta_px =
+            (double)discrete *
+            mouse_scroll_multiplier(term, seat) *
+            (double)term->cell_height;
+
+        if (mouse_scroll_smooth(seat, axis, delta_px, true))
+            return;
+    }
+
     int amount = discrete;
 
     if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
         /* Treat mouse wheel left/right as regular buttons */
     } else
-        amount *= mouse_scroll_multiplier(seat->mouse_focus, seat);
+        amount *= mouse_scroll_multiplier(term, seat);
 
     mouse_scroll(seat, amount, axis);
 }
 
 #if defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
 static void
-wl_pointer_axis_value120(void *data, struct wl_pointer *wl_pointer,
-                         enum wl_pointer_axis axis, int32_t value120)
+handle_axis_value120(struct seat *seat, enum wl_pointer_axis axis,
+                     int32_t value120)
 {
-    LOG_DBG("axis_value120: %d -> %.2f", value120, (float)value120 / 120.);
-
-    struct seat *seat = data;
-
-    if (touch_is_active(seat))
+    struct terminal *term = seat->mouse_focus;
+    if (term == NULL)
         return;
 
-    seat->mouse.have_discrete = true;
+    const double multiplier = mouse_scroll_multiplier(term, seat);
+
+    if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        const double delta_px =
+            ((double)value120 / 120.0) * multiplier *
+            (double)term->cell_height;
+
+        if (mouse_scroll_smooth(seat, axis, delta_px, true)) {
+            seat->mouse.aggregated_120[axis] = 0.;
+            return;
+        }
+    }
 
     /*
      * 120 corresponds to a single "low-res" scroll step.
@@ -3457,7 +3515,6 @@ wl_pointer_axis_value120(void *data, struct wl_pointer *wl_pointer,
      * keep what's left (this value will always be less than the
      * per-line value).
      */
-    const double multiplier = mouse_scroll_multiplier(seat->mouse_focus, seat);
     const double per_line = 120. / multiplier;
 
     seat->mouse.aggregated_120[axis] += (double)value120;
@@ -3472,20 +3529,101 @@ wl_pointer_axis_value120(void *data, struct wl_pointer *wl_pointer,
 #endif
 
 static void
-wl_pointer_frame(void *data, struct wl_pointer *wl_pointer)
+wl_pointer_axis(void *data, struct wl_pointer *wl_pointer,
+                uint32_t time, uint32_t axis, wl_fixed_t value)
 {
     struct seat *seat = data;
 
     if (touch_is_active(seat))
         return;
 
+    xassert(axis < ALEN(seat->mouse.axis_frame.axis));
+    seat->mouse.axis_frame.has_axis[axis] = true;
+    seat->mouse.axis_frame.axis[axis] += wl_fixed_to_double(value);
+}
+
+static void
+wl_pointer_axis_discrete(void *data, struct wl_pointer *wl_pointer,
+                         enum wl_pointer_axis axis, int32_t discrete)
+{
+    LOG_DBG("axis_discrete: %d", discrete);
+    struct seat *seat = data;
+
+    if (touch_is_active(seat))
+        return;
+
+    xassert(axis < ALEN(seat->mouse.axis_frame.discrete));
+    seat->mouse.axis_frame.has_discrete[axis] = true;
+    seat->mouse.axis_frame.discrete[axis] += discrete;
+}
+
+#if defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
+static void
+wl_pointer_axis_value120(void *data, struct wl_pointer *wl_pointer,
+                         enum wl_pointer_axis axis, int32_t value120)
+{
+    LOG_DBG("axis_value120: %d -> %.2f", value120, (float)value120 / 120.);
+
+    struct seat *seat = data;
+
+    if (touch_is_active(seat))
+        return;
+
+    xassert(axis < ALEN(seat->mouse.axis_frame.value120));
+    seat->mouse.axis_frame.has_value120[axis] = true;
+    seat->mouse.axis_frame.value120[axis] += value120;
+}
+#endif
+
+static void
+wl_pointer_frame(void *data, struct wl_pointer *wl_pointer)
+{
+    struct seat *seat = data;
+
+    if (touch_is_active(seat)) {
+        memset(&seat->mouse.axis_frame, 0, sizeof(seat->mouse.axis_frame));
+        return;
+    }
+
+    const bool is_wheel =
+        seat->mouse.axis_frame.has_source &&
+        (seat->mouse.axis_frame.source == WL_POINTER_AXIS_SOURCE_WHEEL ||
+         seat->mouse.axis_frame.source == WL_POINTER_AXIS_SOURCE_WHEEL_TILT);
+
+    for (size_t axis = 0; axis < ALEN(seat->mouse.axis_frame.axis); axis++) {
+#if defined(WL_POINTER_AXIS_VALUE120_SINCE_VERSION)
+        if (seat->mouse.axis_frame.has_value120[axis]) {
+            handle_axis_value120(seat, axis, seat->mouse.axis_frame.value120[axis]);
+        } else
+#endif
+        if (seat->mouse.axis_frame.has_discrete[axis]) {
+            handle_axis_discrete(seat, axis, seat->mouse.axis_frame.discrete[axis]);
+        } else if (seat->mouse.axis_frame.has_axis[axis]) {
+            handle_axis_continuous(seat, axis, seat->mouse.axis_frame.axis[axis], is_wheel);
+        }
+
+        if (seat->mouse.axis_frame.stopped[axis]) {
+            seat->mouse.aggregated[axis] = 0.;
+            if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL &&
+                seat->mouse_focus != NULL &&
+                seat->mouse_focus->conf->scrollback.smooth_scrolling)
+            {
+                cmd_scrollback_smooth_snap(seat->mouse_focus);
+            }
+        }
+    }
+
     seat->mouse.have_discrete = false;
+    memset(&seat->mouse.axis_frame, 0, sizeof(seat->mouse.axis_frame));
 }
 
 static void
 wl_pointer_axis_source(void *data, struct wl_pointer *wl_pointer,
                        uint32_t axis_source)
 {
+    struct seat *seat = data;
+    seat->mouse.axis_frame.has_source = true;
+    seat->mouse.axis_frame.source = axis_source;
 }
 
 static void
@@ -3497,8 +3635,8 @@ wl_pointer_axis_stop(void *data, struct wl_pointer *wl_pointer,
     if (touch_is_active(seat))
         return;
 
-    xassert(axis < ALEN(seat->mouse.aggregated));
-    seat->mouse.aggregated[axis] = 0.;
+    xassert(axis < ALEN(seat->mouse.axis_frame.stopped));
+    seat->mouse.axis_frame.stopped[axis] = true;
 }
 
 const struct wl_pointer_listener pointer_listener = {

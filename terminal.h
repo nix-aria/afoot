@@ -718,6 +718,9 @@ struct terminal {
         } last_cursor;
 
         struct buffer *last_buf;     /* Buffer we rendered to last time */
+        const struct grid *last_grid;
+        int last_view;
+        int last_scroll_px;          /* Sub-cell smooth scroll offset rendered last frame */
         size_t frames_since_last_immediate_release;
         bool preapply_last_frame_damage;
 
@@ -729,6 +732,16 @@ struct terminal {
 
         struct timespec input_time;
     } render;
+
+    struct {
+        double offset_px;     /* Sub-cell offset in [0, cell_height), pixels above grid->view */
+        double remaining_px;  /* Remaining wheel smooth-scroll distance (negative=up, positive=down) */
+        double velocity_px;   /* Current scroll velocity in px/s (negative=up, positive=down) */
+        struct timespec last_time;
+        bool animating;
+        bool snapping;
+        bool dirty;
+    } smooth_scroll;
 
     struct {
         struct grid *grid;    /* Original 'normal' grid, before resize started */

@@ -327,6 +327,7 @@ struct config {
             char32_t *text;
         } indicator;
         float multiplier;
+        bool smooth_scrolling;
     } scrollback;
 
     struct {
