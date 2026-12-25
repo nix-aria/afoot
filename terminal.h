@@ -850,6 +850,7 @@ struct terminal {
        notification helper processes are still running) */
     tll(struct notification) active_notifications;
     tll(struct notification) queued_notifications;
+    user_notifications_t pending_notifications;
     struct notification_icon notification_icons[32];
 
     char *foot_exe;

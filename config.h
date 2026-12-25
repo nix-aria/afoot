@@ -341,6 +341,7 @@ struct config {
 
         char *regex;
         regex_t preg;
+        bool preg_compiled;
     } url;
 
     tll(struct custom_regex) custom_regexes;
@@ -489,5 +490,9 @@ xkb_mod_mask_t
 conf_modifiers_to_mask(
     const struct seat *seat, const struct config_key_modifiers *modifiers);
 #endif
+const regex_t *config_url_regex(const struct config *conf);
+
+struct fcft_font;
 bool check_if_font_is_monospaced(
-    const char *pattern, user_notifications_t *notifications);
+    struct fcft_font *font, const char *pattern,
+    user_notifications_t *notifications);

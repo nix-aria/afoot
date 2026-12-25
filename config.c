@@ -1364,11 +1364,13 @@ parse_section_url(struct context *ctx)
             return false;
         }
 
-        regfree(&conf->url.preg);
+        if (conf->url.preg_compiled)
+            regfree(&conf->url.preg);
         free(conf->url.regex);
 
         conf->url.regex = xstrdup(regex);
         conf->url.preg = preg;
+        conf->url.preg_compiled = true;
         return true;
     }
 
@@ -3707,13 +3709,8 @@ config_load(struct config *conf, const char *conf_path,
     tokenize_cmdline("--action ${action-name}=${action-label}", &conf->desktop_notifications.command_action_arg.argv.args);
     tokenize_cmdline("xdg-open ${url}", &conf->url.launch.argv.args);
 
-    {
-
-        int r = regcomp(&conf->url.preg, default_url_regex_string, REG_EXTENDED);
-        xassert(r == 0);
-        conf->url.regex = xstrdup(default_url_regex_string);
-        xassert(conf->url.preg.re_nsub >= 1);
-    }
+    conf->url.regex = xstrdup(default_url_regex_string);
+    conf->url.preg_compiled = false;
 
     tll_foreach(*initial_user_notifications, it) {
         tll_push_back(conf->notifications, it->item);
@@ -3966,7 +3963,7 @@ config_clone(const struct config *old)
     conf->url.label_letters = xc32dup(old->url.label_letters);
     spawn_template_clone(&conf->url.launch, &old->url.launch);
     conf->url.regex = xstrdup(old->url.regex);
-    regcomp(&conf->url.preg, conf->url.regex, REG_EXTENDED);
+    conf->url.preg_compiled = false;
 
     memset(&conf->custom_regexes, 0, sizeof(conf->custom_regexes));
     tll_foreach(old->custom_regexes, it) {
@@ -4063,7 +4060,10 @@ config_free(struct config *conf)
 
     free(conf->url.label_letters);
     spawn_template_free(&conf->url.launch);
-    regfree(&conf->url.preg);
+    if (conf->url.preg_compiled) {
+        regfree(&conf->url.preg);
+        conf->url.preg_compiled = false;
+    }
     free(conf->url.regex);
 
     tll_foreach(conf->custom_regexes, it) {
@@ -4184,13 +4184,23 @@ config_font_list_destroy(struct config_font_list *font_list)
 }
 
 
+const regex_t *
+config_url_regex(const struct config *conf)
+{
+    struct config *mut = (struct config *)conf;
+    if (!mut->url.preg_compiled) {
+        int r = regcomp(&mut->url.preg, mut->url.regex, REG_EXTENDED);
+        xassert(r == 0);
+        xassert(mut->url.preg.re_nsub >= 1);
+        mut->url.preg_compiled = true;
+    }
+    return &mut->url.preg;
+}
+
 bool
-check_if_font_is_monospaced(const char *pattern,
+check_if_font_is_monospaced(struct fcft_font *f, const char *pattern,
                             user_notifications_t *notifications)
 {
-    struct fcft_font *f = fcft_from_name(
-        1, (const char *[]){pattern}, ":size=8");
-
     if (f == NULL)
         return true;
 
@@ -4231,7 +4241,6 @@ check_if_font_is_monospaced(const char *pattern,
         last_width = g->advance.x;
     }
 
-    fcft_destroy(f);
     return is_monospaced;
 }
 

@@ -358,7 +358,7 @@ execute_binding(struct seat *seat, struct terminal *term,
             action == BIND_ACTION_SHOW_URLS_LAUNCH ? URL_ACTION_LAUNCH :
             URL_ACTION_PERSISTENT;
 
-        urls_collect(term, url_action, &term->conf->url.preg, true, &term->url.list);
+        urls_collect(term, url_action, config_url_regex(term->conf), true, &term->url.list);
         urls_assign_key_combos(term->conf, &term->url.list);
         urls_render(term, &term->conf->url.launch);
         return true;

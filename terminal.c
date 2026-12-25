@@ -1133,7 +1133,7 @@ reload_fonts(struct terminal *term, bool resize_grid)
     };
 
     thrd_t tids[4] = {0};
-    for (size_t i = 0; i < 4; i++) {
+    for (size_t i = 1; i < 4; i++) {
         int ret = thrd_create(&tids[i], &font_loader_thread, &data[i]);
         if (ret != thrd_success) {
             LOG_ERR("failed to create font loader thread: %s (%d)",
@@ -1142,8 +1142,8 @@ reload_fonts(struct terminal *term, bool resize_grid)
         }
     }
 
-    bool success = true;
-    for (size_t i = 0; i < 4; i++) {
+    bool success = font_loader_thread(&data[0]) != 0;
+    for (size_t i = 1; i < 4; i++) {
         if (tids[i] != 0) {
             int ret;
             if (thrd_join(tids[i], &ret) != thrd_success)
@@ -1454,6 +1454,7 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
 #endif
         .active_notifications = tll_init(),
         .queued_notifications = tll_init(),
+        .pending_notifications = tll_init(),
         .argc = foot_argc,
         .argv = xcalloc(foot_argc, sizeof(char *)),
     };
@@ -1503,9 +1504,22 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
     if ((term->window = wayl_win_init(term, token)) == NULL)
         goto err;
 
+    /* Flush initial surface commit so compositor prepares configure while fonts load */
+    wayl_flush(wayl);
+
     /* Load fonts */
     if (!term_font_dpi_changed(term, 0.))
         goto err;
+
+    if (conf->tweak.font_monospace_warn &&
+        conf->fonts[0].count > 0 &&
+        term->fonts[0] != NULL)
+    {
+        check_if_font_is_monospaced(
+            term->fonts[0],
+            conf->fonts[0].arr[0].pattern,
+            &term->pending_notifications);
+    }
 
     term->font_subpixel = get_font_subpixel(term);
 
@@ -1558,6 +1572,27 @@ term_window_configured(struct terminal *term)
     /* Enable ptmx FDM callback */
     if (!term->shutdown.in_progress) {
         xassert(term->window->is_configured);
+
+        tll_foreach(term->pending_notifications, it) {
+            const char *prefix = "";
+            switch (it->item.kind) {
+            case USER_NOTIFICATION_DEPRECATED:
+                prefix = "\033[33;1mdeprecated\033[39;22m: ";
+                break;
+            case USER_NOTIFICATION_WARNING:
+                prefix = "\033[33;1mwarning\033[39;22m: ";
+                break;
+            case USER_NOTIFICATION_ERROR:
+                prefix = "\033[31;1merror\033[39;22m: ";
+                break;
+            }
+
+            char *msg = xasprintf("%safoot: %s\033[m\r\n", prefix, it->item.text);
+            vt_from_slave(term, (const uint8_t *)msg, strlen(msg));
+            free(msg);
+        }
+        user_notifications_free(&term->pending_notifications);
+
         fdm_add(term->fdm, term->ptmx, EPOLLIN, &fdm_ptmx, term);
 
         const bool gamma_correct = wayl_do_linear_blending(term->wl, term->conf);
@@ -1990,6 +2025,7 @@ term_destroy(struct terminal *term)
         notify_free(term, &it->item);
         tll_remove(term->queued_notifications, it);
     }
+    user_notifications_free(&term->pending_notifications);
 
     for (size_t i = 0; i < ALEN(term->notification_icons); i++)
         notify_icon_free(&term->notification_icons[i]);
@@ -2227,6 +2263,7 @@ term_reset(struct terminal *term, bool hard)
         notify_free(term, &it->item);
         tll_remove(term->queued_notifications, it);
     }
+    user_notifications_free(&term->pending_notifications);
 
     for (size_t i = 0; i < ALEN(term->notification_icons); i++)
         notify_icon_free(&term->notification_icons[i]);
