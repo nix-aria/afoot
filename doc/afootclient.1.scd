@@ -1,23 +1,23 @@
-footclient(1)
+afootclient(1)
 
 # NAME
-footclient - start new terminals in a foot server
+afootclient - start new terminals in a afoot server
 
 # SYNOPSIS
-*footclient* [_OPTIONS_]++
-*footclient* [_OPTIONS_] <_command_> [_COMMAND OPTIONS_]
+*afootclient* [_OPTIONS_]++
+*afootclient* [_OPTIONS_] <_command_> [_COMMAND OPTIONS_]
 
 All trailing (non-option) arguments are treated as a command, and its
 arguments, to execute (instead of the default shell).
 
 # DESCRIPTION
 
-*footclient* is used together with *foot*(1) in *--server*
+*afootclient* is used together with *afoot*(1) in *--server*
 mode.
 
 Running it without arguments will open a new terminal window (hosted
-in the foot server), with your default shell. The exit code will be
-that of the terminal. I.e *footclient* does not exit until the
+in the afoot server), with your default shell. The exit code will be
+that of the terminal. I.e *afootclient* does not exit until the
 terminal has terminated.
 
 # OPTIONS
@@ -64,7 +64,7 @@ terminal has terminated.
 
 *-s*,*--server-socket*=_PATH_
 	Connect to _PATH_ instead of
-	*$XDG\_RUNTIME\_DIR/foot-$WAYLAND\_DISPLAY.sock*.
+	*$XDG\_RUNTIME\_DIR/afoot-$WAYLAND\_DISPLAY.sock*.
 
 *-H*,*--hold*
 	Remain open after child process exits.
@@ -79,12 +79,12 @@ terminal has terminated.
 
 *-E*,*--client-environment*
 	The child process in the new terminal instance will use
-	footclient's environment, instead of the server's.
+	afootclient's environment, instead of the server's.
 
 	Environment variables listed in the *Variables set in the child
-	process* section will be overwritten by the foot server. For
+	process* section will be overwritten by the afoot server. For
 	example, the new terminal will use *TERM* from the configuration,
-	not footclient's environment.
+	not afootclient's environment.
 
 *-d*,*--log-level*={*info*,*warning*,*error*,*none*}
 	Log level, used both for log output on stderr as well as
@@ -97,19 +97,19 @@ terminal has terminated.
 	Show the version number and quit
 
 *-e*
-	Ignored; for compatibility with *xterm -e*. See *foot*(1) for more
+	Ignored; for compatibility with *xterm -e*. See *afoot*(1) for more
 	details.
 
 # EXIT STATUS
 
-Footclient will exit with code 220 if there is a failure in footclient
+Afootclient will exit with code 220 if there is a failure in afootclient
 itself (for example, the server socket does not exist).
 
-If *-N*,*--no-wait* is used, footclient exits with code 0 as soon as
-the foot server has been instructed to open a new window.
+If *-N*,*--no-wait* is used, afootclient exits with code 0 as soon as
+the afoot server has been instructed to open a new window.
 
-If not, footclient may also exit with code 230. This indicates a
-failure in the foot server.
+If not, afootclient may also exit with code 230. This indicates a
+failure in the afoot server.
 
 In all other cases the exit code is that of the client application
 (i.e. the shell).
@@ -117,39 +117,39 @@ In all other cases the exit code is that of the client application
 # TERMINFO
 
 Client applications use the terminfo identifier specified by the
-environment variable *TERM* (set by foot) to determine terminal
+environment variable *TERM* (set by afoot) to determine terminal
 capabilities.
 
-Foot has two terminfo definitions: *foot* and *foot-direct*, with
-*foot* being the default.
+Afoot has two terminfo definitions: *afoot* and *afoot-direct*, with
+*afoot* being the default.
 
 The difference between the two is in the number of colors they
-describe; *foot* describes 256 colors and *foot-direct* 16.7 million
+describe; *afoot* describes 256 colors and *afoot-direct* 16.7 million
 colors (24-bit truecolor).
 
-Note that using the *foot* terminfo does not limit the number of
+Note that using the *afoot* terminfo does not limit the number of
 usable colors to 256; applications can still use 24-bit RGB colors. In
-fact, most applications work best with *foot* (including 24-bit
+fact, most applications work best with *afoot* (including 24-bit
 colors)). Using *\*-direct* terminfo entries has been known to crash
 some ncurses applications even.
 
 There are however applications that need a *\*-direct* terminfo entry
 for 24-bit support. Emacs is one such example.
 
-While using either *foot* or *foot-direct* is strongly recommended, it
+While using either *afoot* or *afoot-direct* is strongly recommended, it
 is possible to use e.g. *xterm-256color* as well. This can be useful
-when remoting to a system where foot's terminfo entries cannot easily
+when remoting to a system where afoot's terminfo entries cannot easily
 be installed.
 
 Note that terminfo entries can be installed in the user's home
 directory. I.e. if you do not have root access, or if there is no
-distro package for foot's terminfo entries, you can install foot's
-terminfo entries manually, by copying *foot* and *foot-direct* to
+distro package for afoot's terminfo entries, you can install afoot's
+terminfo entries manually, by copying *afoot* and *afoot-direct* to
 *~/.terminfo/f/*.
 
 # ENVIRONMENT
 
-## Variables used by footclient
+## Variables used by afootclient
 
 *XDG\_RUNTIME\_DIR*
 	Used to construct the default _PATH_ for the *--server-socket*
@@ -159,10 +159,10 @@ terminfo entries manually, by copying *foot* and *foot-direct* to
 	Used to construct the default _PATH_ for the *--server-socket*
 	option, when no explicit argument is given (see above).
 
-If the socket at default _PATH_ does not exist, *footclient* will
+If the socket at default _PATH_ does not exist, *afootclient* will
 fallback to the less specific path, with the following priority:
-*$XDG\_RUNTIME\_DIR/foot-$WAYLAND\_DISPLAY.sock*,
-*$XDG\_RUNTIME\_DIR/foot.sock*, */tmp/foot.sock*.
+*$XDG\_RUNTIME\_DIR/afoot-$WAYLAND\_DISPLAY.sock*,
+*$XDG\_RUNTIME\_DIR/afoot.sock*, */tmp/afoot.sock*.
 
 ## Variables set in the child process
 
@@ -170,21 +170,21 @@ fallback to the less specific path, with the following priority:
 	terminfo/termcap identifier. This is used by client applications
 	to determine which capabilities a terminal supports. The value is
 	set according to either the *--term* command-line option or the
-	*term* config option in *foot.ini*(5).
+	*term* config option in *afoot.ini*(5).
 
 *COLORTERM*
 	This variable is set to *truecolor*, to indicate to client
 	applications that 24-bit RGB colors are supported.
 
 *PWD*
-	Current working directory (at the time of launching foot)
+	Current working directory (at the time of launching afoot)
 
 *SHELL*
 	Set to the launched shell, if the shell is valid (it is listed in
 	*/etc/shells*).
 
 In addition to the variables listed above, custom environment
-variables may be defined in *foot.ini*(5).
+variables may be defined in *afoot.ini*(5).
 
 ## Variables *unset* in the child process
 
@@ -192,26 +192,26 @@ variables may be defined in *foot.ini*(5).
 *TERM_PROGRAM_VERSION*
 	These environment variables are set by certain other terminal
 	emulators. We unset them, to prevent applications from
-	misdetecting foot.
+	misdetecting afoot.
 
 In addition to the variables listed above, custom environment
-variables to unset may be defined in *foot.ini*(5).
+variables to unset may be defined in *afoot.ini*(5).
 
 # Signals
 
-The following signals have special meaning in footclient:
+The following signals have special meaning in afootclient:
 
 - SIGUSR1: switch to the dark color theme (*[colors-dark]*).
 - SIGUSR2: switch to the light color theme (*[colors-light]*).
 
-When sending SIGUSR1/SIGUSR2 to a footclient instance, the theme is
+When sending SIGUSR1/SIGUSR2 to a afootclient instance, the theme is
 changed in that instance only. This is different from when you send
 SIGUSR1/SIGUSR2 to the server process, where all instances change the
 theme.
 
-Note: for obvious reasons, this is not supported when footclient is
+Note: for obvious reasons, this is not supported when afootclient is
 started with *--no-wait*.
 
 # SEE ALSO
 
-*foot*(1)
+*afoot*(1)

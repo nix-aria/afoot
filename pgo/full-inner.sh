@@ -16,8 +16,8 @@ rm -f "${blddir}"/pgo-ok
 cd "${blddir}"
 
 "${blddir}"/utils/xtgettcap
-"${blddir}"/footclient --version
-"${blddir}"/foot \
+"${blddir}"/afootclient --version
+"${blddir}"/afoot \
            --config=/dev/null \
            --override tweak.grapheme-shaping=no \
            --term=xterm \

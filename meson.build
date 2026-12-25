@@ -1,4 +1,4 @@
-project('foot', 'c',
+project('afoot', 'c',
         version: '1.29.0',
         license: 'MIT',
         meson_version: '>=0.59.0',
@@ -225,12 +225,12 @@ version = custom_target(
 
 python = find_program('python3', native: true)
 generate_builtin_terminfo_py = files('scripts/generate-builtin-terminfo.py')
-foot_terminfo = files('foot.info')
+foot_terminfo = files('afoot.info')
 builtin_terminfo = custom_target(
   'generate_builtin_terminfo',
   output: 'foot-terminfo.h',
   command: [python, generate_builtin_terminfo_py,
-            '@default_terminfo@', foot_terminfo, 'foot', '@OUTPUT@']
+            '@default_terminfo@', foot_terminfo, 'afoot', '@OUTPUT@']
 )
 
 generate_emoji_variation_sequences = files('scripts/generate-emoji-variation-sequences.py')
@@ -316,7 +316,7 @@ if get_option('b_pgo') == 'generate'
 endif
 
 executable(
-  'foot',
+  'afoot',
   'async.c', 'async.h',
   'box-drawing.c', 'box-drawing.h',
   'config.c', 'config.h',
@@ -350,7 +350,7 @@ executable(
   install: true)
 
 executable(
-  'footclient',
+  'afootclient',
   'client.c', 'client-protocol.h',
   'foot-features.c', 'foot-features.h',
   'macros.h',
@@ -361,7 +361,7 @@ executable(
   install: true)
 
 install_data(
-  'foot.desktop', 'foot-server.desktop', 'footclient.desktop',
+  'afoot.desktop', 'afoot-server.desktop', 'afootclient.desktop',
   install_dir: join_paths(get_option('datadir'), 'applications'))
 
 systemd = dependency('systemd', required: false)
@@ -379,27 +379,27 @@ if systemd.found() or custom_systemd_units_dir != ''
 
   configure_file(
     configuration: configuration,
-    input: 'foot-server.service.in',
+    input: 'afoot-server.service.in',
     output: '@BASENAME@',
     install_dir: systemd_units_dir
     )
 
   install_data(
-    'foot-server.socket',
+    'afoot-server.socket',
     install_dir: systemd_units_dir)
 endif
 
 scdoc = dependency('scdoc', native: true, required: get_option('docs'))
-install_data('foot.ini', install_dir: join_paths(get_option('sysconfdir'), 'xdg', 'foot'))
+install_data('afoot.ini', install_dir: join_paths(get_option('sysconfdir'), 'xdg', 'afoot'))
 if scdoc.found()
   install_data(
     'LICENSE', 'README.md', 'CHANGELOG.md',
-    install_dir: join_paths(get_option('datadir'), 'doc', 'foot'))
+    install_dir: join_paths(get_option('datadir'), 'doc', 'afoot'))
   subdir('doc')
 endif
 
 if get_option('themes')
-  install_subdir('themes', install_dir: join_paths(get_option('datadir'), 'foot'))
+  install_subdir('themes', install_dir: join_paths(get_option('datadir'), 'afoot'))
 endif
 
 terminfo_base_name = get_option('terminfo-base-name')
@@ -416,8 +416,8 @@ if tic.found()
   )
 
   preprocessed = configure_file(
-    input: 'foot.info',
-    output: 'foot.info.preprocessed',
+    input: 'afoot.info',
+    output: 'afoot.info.preprocessed',
     configuration: conf_data,
   )
   custom_target(

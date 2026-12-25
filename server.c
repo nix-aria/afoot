@@ -603,7 +603,7 @@ server_init(struct config *conf, struct fdm *fdm, struct reaper *reaper,
             break;
 
         case CONNECT_SUCCESS:
-            LOG_ERR("%s is already accepting connections; is 'foot --server' already running", sock_path);
+            LOG_ERR("%s is already accepting connections; is 'afoot --server' already running", sock_path);
             /* FALLTHROUGH */
 
         case CONNECT_ERR:

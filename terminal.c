@@ -3764,8 +3764,8 @@ term->window_icon != NULL
         ? term->window_icon
         :
         #endif
-        streq(app_id, "footclient")
-            ? "foot"
+        streq(app_id, "afootclient")
+            ? "afoot"
             : app_id;
 }
 

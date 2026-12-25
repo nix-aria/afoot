@@ -1,10 +1,8 @@
-# ![Logo: a terminal with a foot shaped prompt](icons/hicolor/48x48/apps/foot.png) foot
+# ![Logo: a terminal with a foot shaped prompt](icons/hicolor/48x48/apps/afoot.png) afoot
+
+A fork of [foot](https://codeberg.org/dnkl/foot) by Daniel Eklöf, maintained by sysfab.
 
 The fast, lightweight and minimalistic Wayland terminal emulator.
-
-[![CI status](https://ci.codeberg.org/api/badges/dnkl/foot/status.svg)](https://ci.codeberg.org/dnkl/foot)
-
-[![Packaging status](https://repology.org/badge/vertical-allrepos/foot.svg?columns=4)](https://repology.org/project/foot/versions)
 
 
 ## Index
@@ -76,13 +74,12 @@ See [INSTALL.md](INSTALL.md).
 
 ## Configuration
 
-**foot** can be configured by creating a file
-`$XDG_CONFIG_HOME/foot/foot.ini` (defaulting to
-`~/.config/foot/foot.ini`).  A template for that can usually be found
-in `/etc/xdg/foot/foot.ini` or
-[here](https://codeberg.org/dnkl/foot/src/branch/master/foot.ini).
+**afoot** can be configured by creating a file
+`$XDG_CONFIG_HOME/afoot/afoot.ini` (defaulting to
+`~/.config/afoot/afoot.ini`).  A template for that can usually be found
+in `/etc/xdg/afoot/afoot.ini` or in [afoot.ini](afoot.ini).
 
-Further information can be found in foot's man page `foot.ini(5)`.
+Further information can be found in afoot's man page `afoot.ini(5)`.
 
 
 ## Troubleshooting
@@ -702,10 +699,11 @@ Every now and then I post foot related updates on
 
 # Credits
 
+* Daniel Eklöf, creator of [foot](https://codeberg.org/dnkl/foot), from which afoot is forked.
 * [Ordoviz](https://codeberg.org/Ordoviz), for designing and
-contributing foot's [logo](icons/hicolor/48x48/apps/foot.png).
+  contributing the [logo](icons/hicolor/48x48/apps/afoot.png).
 
 
 # License
 
-Foot is released under the [MIT license](LICENSE).
+afoot is a fork of foot (Copyright (c) 2019 Daniel Eklöf) maintained by sysfab, released under the [MIT license](LICENSE).
