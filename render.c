@@ -2463,7 +2463,8 @@ render_osd(struct terminal *term, const struct wayl_sub_surface *sub_surf,
         PIXMAN_OP_SRC, buf->pix[0], &bg, 1,
         &(pixman_rectangle16_t){0, 0, buf->width, buf->height});
 
-    pixman_color_t fg = color_hex_to_pixman(_fg, gamma_correct);
+    uint16_t fg_alpha = (_fg >> 24) != 0 ? (_fg >> 24 | (_fg >> 24 << 8)) : 0xffff;
+    pixman_color_t fg = color_hex_to_pixman_with_alpha(_fg, fg_alpha, gamma_correct);
     const int x_ofs = term->font_x_ofs;
 
     const size_t len = c32len(text);
@@ -3037,7 +3038,49 @@ render_scrollback_position(struct terminal *term)
 
     struct wl_window *win = term->window;
 
-    if (term->grid->view == term->grid->offset && smooth_scroll_px(term) == 0) {
+    if ((term->grid->view == term->grid->offset && smooth_scroll_px(term) == 0) ||
+        !term->render.scrollback_indicator.visible)
+    {
+        if (term->grid->view == term->grid->offset && smooth_scroll_px(term) == 0) {
+            term->render.scrollback_indicator.visible = false;
+            term->render.scrollback_indicator.fading = false;
+            if (term->render.scrollback_indicator.timer_fd >= 0) {
+                struct itimerspec reset = {{0}};
+                timerfd_settime(term->render.scrollback_indicator.timer_fd, 0, &reset, NULL);
+            }
+        }
+        if (win->scrollback_indicator.surface.surf != NULL)
+            wayl_win_subsurface_destroy(&win->scrollback_indicator);
+        return;
+    }
+
+    double opacity = 1.0;
+    if (term->smooth_scroll.animating) {
+        term_scrollback_indicator_poke(term);
+    } else if (term->render.scrollback_indicator.fading) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double elapsed =
+            (double)(now.tv_sec - term->render.scrollback_indicator.fade_start.tv_sec) +
+            (double)(now.tv_nsec - term->render.scrollback_indicator.fade_start.tv_nsec) * 1e-9;
+
+        const double fade_duration = 1.5;
+        if (elapsed >= fade_duration) {
+            term->render.scrollback_indicator.visible = false;
+            term->render.scrollback_indicator.fading = false;
+            if (win->scrollback_indicator.surface.surf != NULL)
+                wayl_win_subsurface_destroy(&win->scrollback_indicator);
+            return;
+        }
+
+        double t = 1.0 - elapsed / fade_duration;
+        opacity = t * t;
+    }
+
+    const uint8_t alpha8 = (uint8_t)lround(opacity * 0.75 * 255.0);
+    if (alpha8 == 0) {
+        term->render.scrollback_indicator.visible = false;
+        term->render.scrollback_indicator.fading = false;
         if (win->scrollback_indicator.surface.surf != NULL)
             wayl_win_subsurface_destroy(&win->scrollback_indicator);
         return;
@@ -3079,10 +3122,12 @@ render_scrollback_position(struct terminal *term)
      *    0% -> at the beginning of the scrollback
      *  100% -> at the bottom, i.e. where new lines are inserted
      */
+    double scroll_rows = (double)smooth_scroll_px(term) / (double)max(term->cell_height, 1);
+    double effective_view = max(0.0, (double)rebased_view - scroll_rows);
     double percent =
-        rebased_view + term->rows == populated_rows
+        populated_rows <= term->rows
         ? 1.0
-        : (double)rebased_view / (populated_rows - term->rows);
+        : effective_view / (double)(populated_rows - term->rows);
 
     char32_t _text[64];
     const char32_t *text = _text;
@@ -3165,8 +3210,8 @@ render_scrollback_position(struct terminal *term)
     wl_subsurface_set_position(
         win->scrollback_indicator.sub, roundf(x / scale), roundf(y / scale));
 
-    uint32_t fg = term->colors.table[0];
-    uint32_t bg = term->colors.table[8 + 4];
+    uint32_t fg = term->colors.bg;
+    uint32_t bg = term->colors.fg;
     if (term->conf->colors_dark.use_custom.scrollback_indicator) {
         fg = term->conf->colors_dark.scrollback_indicator.fg;
         bg = term->conf->colors_dark.scrollback_indicator.bg;
@@ -3176,7 +3221,8 @@ render_scrollback_position(struct terminal *term)
         term,
         &win->scrollback_indicator,
         term->fonts[0], buf, text,
-        fg, 0xffu << 24 | bg,
+        (uint32_t)alpha8 << 24 | (fg & 0x00ffffffu),
+        (uint32_t)alpha8 << 24 | (bg & 0x00ffffffu),
         width - margin - c32len(text) * term->cell_width);
 }
 
@@ -3839,7 +3885,7 @@ grid_render(struct terminal *term)
     term->window->frame_callback = wl_surface_frame(term->window->surface.surf);
     wl_callback_add_listener(term->window->frame_callback, &frame_listener, term);
 
-    if (term->smooth_scroll.animating)
+    if (term->smooth_scroll.animating || term->render.scrollback_indicator.fading)
         term->render.pending.grid = true;
 
     wayl_win_scale(term->window, buf);
@@ -4510,7 +4556,9 @@ frame_callback(void *data, struct wl_callback *wl_callback, uint32_t callback_da
         render_urls(term);
 
     if ((grid && !term->delayed_render_timer.is_armed) ||
-        term->smooth_scroll.animating || (csd | search | urls))
+        term->smooth_scroll.animating ||
+        term->render.scrollback_indicator.fading ||
+        (csd | search | urls))
     {
         grid_render(term);
     }

@@ -632,6 +632,35 @@ fdm_app_sync_updates_timeout(
 }
 
 static bool
+fdm_scrollback_indicator_timeout(struct fdm *fdm, int fd, int events, void *data)
+{
+    if (events & EPOLLHUP)
+        return false;
+
+    struct terminal *term = data;
+    uint64_t unused;
+    ssize_t ret = read(term->render.scrollback_indicator.timer_fd, &unused, sizeof(unused));
+
+    if (ret < 0) {
+        if (errno == EAGAIN)
+            return true;
+        LOG_ERRNO("failed to read scrollback indicator timer");
+        return false;
+    }
+
+    struct itimerspec reset = {{0}};
+    timerfd_settime(term->render.scrollback_indicator.timer_fd, 0, &reset, NULL);
+
+    if (term->render.scrollback_indicator.visible && !term->smooth_scroll.animating) {
+        clock_gettime(CLOCK_MONOTONIC, &term->render.scrollback_indicator.fade_start);
+        term->render.scrollback_indicator.fading = true;
+        render_refresh(term);
+    }
+
+    return true;
+}
+
+static bool
 fdm_title_update_timeout(struct fdm *fdm, int fd, int events, void *data)
 {
     if (events & EPOLLHUP)
@@ -1184,6 +1213,7 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
     int title_update_fd = -1;
     int icon_update_fd = -1;
     int app_id_update_fd = -1;
+    int scrollback_indicator_fd = -1;
 
     struct terminal *term = malloc(sizeof(*term));
     if (unlikely(term == NULL)) {
@@ -1231,6 +1261,12 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
         goto close_fds;
     }
 
+    if ((scrollback_indicator_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK)) < 0)
+    {
+        LOG_ERRNO("failed to create scrollback indicator timer FD");
+        goto close_fds;
+    }
+
     if (ioctl(ptmx, (unsigned int)TIOCSWINSZ,
               &(struct winsize){.ws_row = 24, .ws_col = 80}) < 0)
     {
@@ -1263,7 +1299,8 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
         !fdm_add(fdm, app_sync_updates_fd, EPOLLIN, &fdm_app_sync_updates_timeout, term) ||
         !fdm_add(fdm, title_update_fd, EPOLLIN, &fdm_title_update_timeout, term) ||
         !fdm_add(fdm, icon_update_fd, EPOLLIN, &fdm_icon_update_timeout, term) ||
-        !fdm_add(fdm, app_id_update_fd, EPOLLIN, &fdm_app_id_update_timeout, term))
+        !fdm_add(fdm, app_id_update_fd, EPOLLIN, &fdm_app_id_update_timeout, term) ||
+        !fdm_add(fdm, scrollback_indicator_fd, EPOLLIN, &fdm_scrollback_indicator_timeout, term))
     {
         goto err;
     }
@@ -1383,6 +1420,9 @@ term_init(const struct config *conf, struct fdm *fdm, struct reaper *reaper,
             },
             .app_id = {
                 .timer_fd = app_id_update_fd,
+            },
+            .scrollback_indicator = {
+                .timer_fd = scrollback_indicator_fd,
             },
             .workers = {
                 .count = conf->render_worker_count,
@@ -1506,6 +1546,7 @@ close_fds:
     fdm_del(fdm, title_update_fd);
     fdm_del(fdm, icon_update_fd);
     fdm_del(fdm, app_id_update_fd);
+    fdm_del(fdm, scrollback_indicator_fd);
 
     free(term);
     return NULL;
@@ -1728,6 +1769,7 @@ term_shutdown(struct terminal *term)
     fdm_del(term->fdm, term->selection.auto_scroll.fd);
     fdm_del(term->fdm, term->render.app_sync_updates.timer_fd);
     fdm_del(term->fdm, term->render.app_id.timer_fd);
+    fdm_del(term->fdm, term->render.scrollback_indicator.timer_fd);
     fdm_del(term->fdm, term->render.icon.timer_fd);
     fdm_del(term->fdm, term->render.title.timer_fd);
     fdm_del(term->fdm, term->delayed_render_timer.lower_fd);
@@ -1780,6 +1822,7 @@ term_shutdown(struct terminal *term)
     term->selection.auto_scroll.fd = -1;
     term->render.app_sync_updates.timer_fd = -1;
     term->render.app_id.timer_fd = -1;
+    term->render.scrollback_indicator.timer_fd = -1;
     term->render.icon.timer_fd = -1;
     term->render.title.timer_fd = -1;
     term->delayed_render_timer.lower_fd = -1;
@@ -1835,6 +1878,7 @@ term_destroy(struct terminal *term)
     fdm_del(term->fdm, term->selection.auto_scroll.fd);
     fdm_del(term->fdm, term->render.app_sync_updates.timer_fd);
     fdm_del(term->fdm, term->render.app_id.timer_fd);
+    fdm_del(term->fdm, term->render.scrollback_indicator.timer_fd);
     fdm_del(term->fdm, term->render.icon.timer_fd);
     fdm_del(term->fdm, term->render.title.timer_fd);
     fdm_del(term->fdm, term->delayed_render_timer.lower_fd);
@@ -3290,6 +3334,20 @@ term_reset_view(struct terminal *term)
 
     term->grid->view = term->grid->offset;
     term_damage_view(term);
+}
+
+void
+term_scrollback_indicator_poke(struct terminal *term)
+{
+    term->render.scrollback_indicator.visible = true;
+    term->render.scrollback_indicator.fading = false;
+
+    if (term->render.scrollback_indicator.timer_fd >= 0) {
+        const struct itimerspec timeout = {
+            .it_value = {.tv_sec = 0, .tv_nsec = 800 * 1000 * 1000},
+        };
+        timerfd_settime(term->render.scrollback_indicator.timer_fd, 0, &timeout, NULL);
+    }
 }
 
 void

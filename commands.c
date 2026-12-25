@@ -62,6 +62,7 @@ cmd_scrollback_up(struct terminal *term, int rows)
         term_damage_view(term);
 
     render_refresh_urls(term);
+    term_scrollback_indicator_poke(term);
     render_refresh(term);
 }
 
@@ -118,6 +119,7 @@ cmd_scrollback_down(struct terminal *term, int rows)
         term_damage_view(term);
 
     render_refresh_urls(term);
+    term_scrollback_indicator_poke(term);
     render_refresh(term);
 }
 
@@ -266,6 +268,7 @@ cmd_scrollback_smooth_add(struct terminal *term, double delta_px)
     }
 
     term->smooth_scroll.remaining_px = remaining;
+    term_scrollback_indicator_poke(term);
     render_refresh(term);
 }
 
@@ -281,6 +284,7 @@ cmd_scrollback_smooth_by(struct terminal *term, double delta_px)
     term->smooth_scroll.snapping = false;
 
     smooth_scroll_apply_px(term, delta_px);
+    term_scrollback_indicator_poke(term);
     render_refresh_urls(term);
     render_refresh(term);
 }

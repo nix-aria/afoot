@@ -684,6 +684,13 @@ struct terminal {
             int timer_fd;
         } app_id;
 
+        struct {
+            int timer_fd;
+            struct timespec fade_start;
+            bool visible;
+            bool fading;
+        } scrollback_indicator;
+
         uint32_t scrollback_lines; /* Number of scrollback lines, from conf (TODO: move out from render struct?) */
 
         struct {
@@ -903,6 +910,7 @@ void term_damage_margins(struct terminal *term);
 void term_damage_color(struct terminal *term, enum color_source src, int idx);
 
 void term_reset_view(struct terminal *term);
+void term_scrollback_indicator_poke(struct terminal *term);
 
 void term_damage_scroll(
     struct terminal *term, enum damage_type damage_type,
